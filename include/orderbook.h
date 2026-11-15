@@ -12,10 +12,21 @@ class OrderBook {
         OrderBook(const OrderBook&) = delete;
         OrderBook& operator=(const OrderBook&) = delete;
 
+        // Matching
         void add_order(const Order& incoming);
+
+        // Reconstruction
+        void rest_order(const Order& order);
+        Quantity execute_order(OrderId, Quantity qty);
+        Quantity execute_order(OrderId, Quantity qty, Price price);
+        Quantity reduce_order(OrderId, Quantity qty);
+
+        // Shared
         bool cancel_order(const OrderId id);
 
     private:
+        template <Side side>
+        Quantity execute_order_(BookOrder* order, Quantity qty, Price price);
         PriceLevels<Side::BUY> buys_; // Ordered by price (high-low)
         PriceLevels<Side::SELL> sells_; // Ordered by price (low-high)
 

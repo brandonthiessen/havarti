@@ -79,6 +79,84 @@ OrderBook::add_order(const Order& incoming)
     }
 }
 
+void
+OrderBook::rest_order(const Order& order)
+{
+    BookOrder bo{order.id, order.price, order.quantity};
+    if (order.side == Side::BUY) {
+        buys_.push_back(bo);
+    } else {
+        sells_.push_back(bo);
+    }
+}
+
+Quantity
+OrderBook::execute_order(OrderId id, Quantity qty, Price price)
+{
+    if (BookOrder* order = buys_.find(id))
+        return execute_order_<Side::BUY>(order, qty, price);
+
+    if (BookOrder* order = sells_.find(id))
+        return execute_order_<Side::SELL>(order, qty, price);
+
+    return 0;
+}
+
+Quantity
+OrderBook::execute_order(OrderId id, Quantity qty)
+{
+    if (BookOrder* order = buys_.find(id))
+        return execute_order_<Side::BUY>(order, qty, order->price);
+
+    if (BookOrder* order = sells_.find(id))
+        return execute_order_<Side::SELL>(order, qty, order->price);
+
+    return 0;
+}
+
+template <Side side>
+Quantity
+OrderBook::execute_order_(BookOrder* order, Quantity qty, Price price)
+{
+    if (qty == 0) return 0;
+
+    const OrderId id = order->id;
+    Quantity executed_qty;
+
+    if constexpr (side == Side::BUY) {
+        executed_qty = buys_.reduce(order, qty);
+        if (executed_qty == 0) return 0;
+        sink_.submit(Trade{id, NO_ORDERID, price, executed_qty});
+    } else {
+        executed_qty = sells_.reduce(order, qty);
+        if (executed_qty == 0) return 0;
+        sink_.submit(Trade{NO_ORDERID, id, price, executed_qty});
+    }
+
+    return executed_qty;
+}
+
+template Quantity OrderBook::execute_order_<Side::BUY>(BookOrder*, Quantity, Price);
+template Quantity OrderBook::execute_order_<Side::SELL>(BookOrder*, Quantity, Price);
+
+Quantity
+OrderBook::reduce_order(OrderId id, Quantity qty)
+{
+    if (BookOrder* order = buys_.find(id)) {
+        const Quantity reduced_qty = buys_.reduce(order, qty);
+        return reduced_qty;
+    }
+
+    if (BookOrder* order = sells_.find(id)) {
+        const Quantity reduced_qty = sells_.reduce(order, qty);
+        return reduced_qty;
+    }
+
+    // Couldn't find the order ID in the book
+    return 0;
+
+}
+
 bool
 OrderBook::cancel_order(const OrderId id)
 {
