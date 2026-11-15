@@ -283,4 +283,224 @@ TEST(OrderBookTest, RemainingSellQuantityRestsAtIncomingPrice)
     EXPECT_EQ(sink.trades[1].quantity, 30);
 }
 
+TEST(OrderBookTest, RestOrderDoesNotMatch)
+{
+    support::MockTradeSink sink;
+    OrderBook book(sink);
+
+    book.rest_order(Order{1, 100, 50, Side::BUY});
+    book.rest_order(Order{2, 90, 50, Side::SELL});
+
+    EXPECT_TRUE(sink.trades.empty());
+}
+
+TEST(OrderBookTest, ExecuteOrderReducesQuantity)
+{
+    support::MockTradeSink sink;
+    OrderBook book(sink);
+
+    book.rest_order(Order{1, 100, 50, Side::BUY});
+
+    EXPECT_EQ(book.execute_order(1, 20), 20);
+    EXPECT_EQ(book.execute_order(1, 30), 30);
+
+    EXPECT_EQ(book.execute_order(1, 1), 0);
+}
+
+TEST(OrderBookTest, ExecuteOrderRemovesFullyExecutedOrder)
+{
+    support::MockTradeSink sink;
+    OrderBook book(sink);
+
+    book.rest_order(Order{1, 100, 50, Side::BUY});
+
+    EXPECT_EQ(book.execute_order(1, 50), 50);
+    EXPECT_EQ(book.execute_order(1, 1), 0);
+}
+
+TEST(OrderBookTest, ReduceOrderDoesNotEmitTrade)
+{
+    support::MockTradeSink sink;
+    OrderBook book(sink);
+
+    book.rest_order(Order{1, 100, 50, Side::BUY});
+
+    EXPECT_EQ(book.reduce_order(1, 20), 20);
+    EXPECT_TRUE(sink.trades.empty());
+
+    EXPECT_EQ(book.execute_order(1, 30), 30);
+    ASSERT_EQ(sink.trades.size(), 1);
+}
+
+TEST(OrderBookTest, ExecuteOrderEmitsCorrectTrade)
+{
+    support::MockTradeSink sink;
+    OrderBook book(sink);
+
+    book.rest_order(Order{1, 100, 50, Side::BUY});
+
+    EXPECT_EQ(book.execute_order(1, 20), 20);
+
+    ASSERT_EQ(sink.trades.size(), 1);
+
+    const Trade& trade = sink.trades[0];
+    EXPECT_EQ(trade.buy_order_id, 1);
+    EXPECT_EQ(trade.sell_order_id, NO_ORDERID);
+    EXPECT_EQ(trade.price, 100);
+    EXPECT_EQ(trade.quantity, 20);
+}
+
+TEST(OrderBookTest, ExecuteSellOrderEmitsCorrectTrade)
+{
+    support::MockTradeSink sink;
+    OrderBook book(sink);
+
+    book.rest_order(make_order(1, 100, 50, Side::SELL));
+
+    EXPECT_EQ(book.execute_order(1, 20), 20);
+
+    ASSERT_EQ(sink.trades.size(), 1);
+
+    const Trade& trade = sink.trades[0];
+    EXPECT_EQ(trade.buy_order_id, NO_ORDERID);
+    EXPECT_EQ(trade.sell_order_id, 1);
+    EXPECT_EQ(trade.price, 100);
+    EXPECT_EQ(trade.quantity, 20);
+}
+
+TEST(OrderBookTest, ExecuteOrderUsesExplicitExecutionPrice)
+{
+    support::MockTradeSink sink;
+    OrderBook book(sink);
+
+    book.rest_order(make_order(1, 100, 50, Side::BUY));
+
+    EXPECT_EQ(book.execute_order(1, 20, 105), 20);
+
+    ASSERT_EQ(sink.trades.size(), 1);
+
+    const Trade& trade = sink.trades[0];
+    EXPECT_EQ(trade.buy_order_id, 1);
+    EXPECT_EQ(trade.sell_order_id, NO_ORDERID);
+    EXPECT_EQ(trade.price, 105);
+    EXPECT_EQ(trade.quantity, 20);
+}
+
+TEST(OrderBookTest, ExecuteOrderClampsToRemainingQuantity)
+{
+    support::MockTradeSink sink;
+    OrderBook book(sink);
+
+    book.rest_order(make_order(1, 100, 50, Side::BUY));
+
+    EXPECT_EQ(book.execute_order(1, 80), 50);
+
+    ASSERT_EQ(sink.trades.size(), 1);
+    EXPECT_EQ(sink.trades[0].quantity, 50);
+
+    EXPECT_EQ(book.execute_order(1, 1), 0);
+    EXPECT_EQ(sink.trades.size(), 1);
+}
+
+TEST(OrderBookTest, ExecuteOrderWithZeroQuantityOrMissingIdDoesNothing)
+{
+    support::MockTradeSink sink;
+    OrderBook book(sink);
+
+    book.rest_order(make_order(1, 100, 50, Side::BUY));
+
+    EXPECT_EQ(book.execute_order(1, 0), 0);
+    EXPECT_EQ(book.execute_order(999, 10), 0);
+
+    EXPECT_TRUE(sink.trades.empty());
+
+    // The original order should remain untouched.
+    EXPECT_EQ(book.execute_order(1, 50), 50);
+
+    ASSERT_EQ(sink.trades.size(), 1);
+    EXPECT_EQ(sink.trades[0].quantity, 50);
+}
+
+TEST(OrderBookTest, PartialReductionPreservesTimePriority)
+{
+    support::MockTradeSink sink;
+    OrderBook book(sink);
+
+    book.rest_order(make_order(1, 100, 50, Side::SELL));
+    book.rest_order(make_order(2, 100, 50, Side::SELL));
+    book.rest_order(make_order(3, 100, 50, Side::SELL));
+
+    EXPECT_EQ(book.reduce_order(1, 20), 20);
+
+    // Order 1 still has priority, with 30 remaining.
+    book.add_order(make_order(4, 100, 80, Side::BUY));
+
+    ASSERT_EQ(sink.trades.size(), 2);
+
+    EXPECT_EQ(sink.trades[0].sell_order_id, 1);
+    EXPECT_EQ(sink.trades[0].quantity, 30);
+
+    EXPECT_EQ(sink.trades[1].sell_order_id, 2);
+    EXPECT_EQ(sink.trades[1].quantity, 50);
+}
+
+TEST(OrderBookTest, FullyReducedOrderCannotBeCancelled)
+{
+    support::MockTradeSink sink;
+    OrderBook book(sink);
+
+    book.rest_order(make_order(1, 100, 50, Side::BUY));
+
+    EXPECT_EQ(book.reduce_order(1, 50), 50);
+    EXPECT_FALSE(book.cancel_order(1));
+}
+
+TEST(OrderBookTest, ReusesPoolSlotAfterFullReduction)
+{
+    support::MockTradeSink sink;
+    OrderBook book(sink);
+
+    book.rest_order(make_order(1, 100, 50, Side::BUY));
+
+    EXPECT_EQ(book.reduce_order(1, 50), 50);
+
+    book.rest_order(make_order(2, 110, 30, Side::BUY));
+
+    EXPECT_EQ(book.execute_order(2, 30), 30);
+
+    ASSERT_EQ(sink.trades.size(), 1);
+
+    const Trade& trade = sink.trades[0];
+    EXPECT_EQ(trade.buy_order_id, 2);
+    EXPECT_EQ(trade.quantity, 30);
+    EXPECT_EQ(trade.price, 110);
+}
+
+TEST(OrderBookTest, RestedOrderCanBeMatchedByIncomingOrder)
+{
+    support::MockTradeSink sink;
+    OrderBook book(sink);
+
+    book.rest_order(make_order(1, 100, 50, Side::SELL));
+
+    EXPECT_TRUE(sink.trades.empty());
+
+    book.add_order(make_order(2, 100, 30, Side::BUY));
+
+    ASSERT_EQ(sink.trades.size(), 1);
+
+    const Trade& trade = sink.trades[0];
+    EXPECT_EQ(trade.buy_order_id, 2);
+    EXPECT_EQ(trade.sell_order_id, 1);
+    EXPECT_EQ(trade.price, 100);
+    EXPECT_EQ(trade.quantity, 30);
+
+    // The remaining quantity should still be resting.
+    book.add_order(make_order(3, 100, 20, Side::BUY));
+
+    ASSERT_EQ(sink.trades.size(), 2);
+    EXPECT_EQ(sink.trades[1].sell_order_id, 1);
+    EXPECT_EQ(sink.trades[1].quantity, 20);
+}
+
 } // namespace havarti
