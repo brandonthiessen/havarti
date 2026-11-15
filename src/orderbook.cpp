@@ -41,7 +41,7 @@ OrderBook::add_order(const Order& incoming)
 
         if (remaining_qty > 0) {
             // Use incoming price as resting price
-            buys_.push_back(incoming.price, BookOrder{incoming.id, remaining_qty});
+            buys_.push_back(BookOrder{incoming.id, incoming.price, remaining_qty});
         }
 
     } else { // incoming.side == Side::SELL
@@ -74,7 +74,7 @@ OrderBook::add_order(const Order& incoming)
 
         if (remaining_qty > 0) {
             // Use incoming price as resting price
-            sells_.push_back(incoming.price, BookOrder{incoming.id, remaining_qty});
+            sells_.push_back(BookOrder{incoming.id, incoming.price, remaining_qty});
         }
     }
 }

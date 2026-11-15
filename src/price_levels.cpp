@@ -5,6 +5,7 @@
 
 #include <bit>
 #include <cassert>
+#include <cstddef>
 #include <cstdint>
 #include <sys/types.h>
 
@@ -16,24 +17,24 @@ PriceLevels<side>::PriceLevels() : occupied_{}, occupied_words_{}
 
 template <Side side>
 void
-PriceLevels<side>::push_back(Price price, BookOrder order)
+PriceLevels<side>::push_back(BookOrder order)
 {
     if (!initialized_) {
         // Force invariant: dense_min_ >= 0
         const Price half = dense_size / 2;
-        dense_min_ = price >= half ? price - half : 0;
+        dense_min_ = order.price >= half ? order.price - half : 0;
         initialized_ = true;
     }
 
     PriceLevel* level;
 
-    if (price < dense_min_) {
-        level = &low_[price];
-    } else if (price >= dense_min_ + dense_size) {
-        level = &high_[price];
+    if (order.price < dense_min_) {
+        level = &low_[order.price];
+    } else if (order.price >= dense_min_ + dense_size) {
+        level = &high_[order.price];
     } else {
 
-        size_t idx = price - dense_min_;
+        size_t idx = order.price - dense_min_;
         size_t word = idx / word_size;
         size_t bit = idx % word_size;
 
@@ -45,7 +46,7 @@ PriceLevels<side>::push_back(Price price, BookOrder order)
         level = &dense_[idx];
     }
 
-    const uint32_t index = pool_.allocate(std::move(order), price);
+    const uint32_t index = pool_.allocate(std::move(order));
 
     level->push_back(pool_, index);
 
@@ -180,13 +181,56 @@ PriceLevels<side>::empty(Price price) const
 }
 
 template <Side side>
+BookOrder*
+PriceLevels<side>::find(OrderId id)
+{
+    const auto index = order_index_.get(id);
+    if (index == OrderPool::INVALID) return nullptr;
+
+    OrderPool::OrderNode& node = pool_[index];
+    return &(node.order); // Note: This pointer is invalidated if the pool's vector reallocates
+}
+
+template <Side side>
+Quantity
+PriceLevels<side>::reduce(BookOrder* order, Quantity qty)
+{
+    assert(order != nullptr);
+
+    // Pointer-interconvertibility guarantee: BookOrder is the first element of an OrderNode
+    static_assert(std::is_standard_layout_v<OrderPool::OrderNode>);
+    static_assert(offsetof(OrderPool::OrderNode, order) == 0);
+
+    OrderPool::OrderNode* node = reinterpret_cast<OrderPool::OrderNode*>(order);
+
+    const Quantity executed_qty = std::min(order->remaining, qty);
+    order->remaining -= executed_qty;
+
+    // Remove from the book if the order is empty
+    if (order->remaining == 0) {
+        const uint32_t index = pool_.index_of(*node);
+        erase_at_(index);
+    }
+
+    return executed_qty;
+}
+
+template <Side side>
 bool
-PriceLevels<side>::erase(const OrderId id)
+PriceLevels<side>::erase(OrderId id)
 {
     const auto index = order_index_.get(id);
     if (index == OrderPool::INVALID) return false;
 
-    const Price price = pool_[index].price;
+    return erase_at_(index);
+}
+
+template <Side side>
+bool
+PriceLevels<side>::erase_at_(uint32_t index)
+{
+    const Price price = pool_[index].order.price;
+    const OrderId id = pool_[index].order.id;
 
     PriceLevel* level;
     bool dense = false;

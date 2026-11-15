@@ -6,9 +6,9 @@ namespace havarti {
 
 namespace {
 
-BookOrder make_order(OrderId id, Quantity quantity = 100)
+BookOrder make_order(OrderId id, Price price, Quantity quantity = 100)
 {
-    return BookOrder{id, quantity};
+    return BookOrder{id, price, quantity};
 }
 
 } // namespace
@@ -24,7 +24,7 @@ TEST(PriceLevelsTest, PushAndFront)
 {
     PriceLevels<Side::BUY> levels;
 
-    levels.push_back(100, make_order(1, 50));
+    levels.push_back(make_order(1, 100, 50));
 
     EXPECT_FALSE(levels.empty(100));
 
@@ -37,9 +37,9 @@ TEST(PriceLevelsTest, MaintainsFifoOrderAtSamePrice)
 {
     PriceLevels<Side::BUY> levels;
 
-    levels.push_back(100, make_order(1));
-    levels.push_back(100, make_order(2));
-    levels.push_back(100, make_order(3));
+    levels.push_back(make_order(1, 100));
+    levels.push_back(make_order(2, 100));
+    levels.push_back(make_order(3, 100));
 
     EXPECT_EQ(levels.front(100).id, 1);
 
@@ -54,9 +54,9 @@ TEST(PriceLevelsTest, BestBuyPriceIsHighest)
 {
     PriceLevels<Side::BUY> levels;
 
-    levels.push_back(100, make_order(1));
-    levels.push_back(200, make_order(2));
-    levels.push_back(150, make_order(3));
+    levels.push_back(make_order(1, 100));
+    levels.push_back(make_order(2, 200));
+    levels.push_back(make_order(3, 150));
 
     EXPECT_EQ(levels.best_price(), 200);
 }
@@ -65,9 +65,9 @@ TEST(PriceLevelsTest, BestSellPriceIsLowest)
 {
     PriceLevels<Side::SELL> levels;
 
-    levels.push_back(100, make_order(1));
-    levels.push_back(200, make_order(2));
-    levels.push_back(150, make_order(3));
+    levels.push_back(make_order(1, 100));
+    levels.push_back(make_order(2, 200));
+    levels.push_back(make_order(3, 150));
 
     EXPECT_EQ(levels.best_price(), 100);
 }
@@ -76,9 +76,9 @@ TEST(PriceLevelsTest, BestPriceUpdatesAfterRemovingLevel)
 {
     PriceLevels<Side::BUY> levels;
 
-    levels.push_back(100, make_order(1));
-    levels.push_back(200, make_order(2));
-    levels.push_back(150, make_order(3));
+    levels.push_back(make_order(1, 100));
+    levels.push_back(make_order(2, 200));
+    levels.push_back(make_order(3, 150));
 
     EXPECT_EQ(levels.best_price(), 200);
 
@@ -91,7 +91,7 @@ TEST(PriceLevelsTest, EmptyPriceLevelAfterLastOrderIsRemoved)
 {
     PriceLevels<Side::BUY> levels;
 
-    levels.push_back(100, make_order(1));
+    levels.push_back(make_order(1, 100));
 
     EXPECT_FALSE(levels.empty(100));
 
@@ -105,10 +105,10 @@ TEST(PriceLevelsTest, BestPriceHandlesMultipleOrdersAtBestPrice)
 {
     PriceLevels<Side::BUY> levels;
 
-    levels.push_back(100, make_order(1));
-    levels.push_back(200, make_order(2));
-    levels.push_back(200, make_order(3));
-    levels.push_back(150, make_order(4));
+    levels.push_back(make_order(1, 100));
+    levels.push_back(make_order(2, 200));
+    levels.push_back(make_order(3, 200));
+    levels.push_back(make_order(4, 150));
 
     EXPECT_EQ(levels.best_price(), 200);
 
@@ -127,7 +127,7 @@ TEST(PriceLevelsTest, HandlesDensePriceLevels)
     PriceLevels<Side::BUY> levels;
 
     for (Price price = 1000; price < 1100; ++price) {
-        levels.push_back(price, make_order(price));
+        levels.push_back(make_order(price, price));
     }
 
     EXPECT_EQ(levels.best_price(), 1099);
@@ -137,8 +137,8 @@ TEST(PriceLevelsTest, HandlesPricesBelowDenseRange)
 {
     PriceLevels<Side::BUY> levels;
 
-    levels.push_back(5000, make_order(1));
-    levels.push_back(1000, make_order(2));
+    levels.push_back(make_order(1, 5000));
+    levels.push_back(make_order(2, 1000));
 
     EXPECT_EQ(levels.best_price(), 5000);
 
@@ -151,8 +151,8 @@ TEST(PriceLevelsTest, HandlesPricesAboveDenseRange)
 {
     PriceLevels<Side::BUY> levels;
 
-    levels.push_back(1000, make_order(1));
-    levels.push_back(6000, make_order(2));
+    levels.push_back(make_order(1, 1000));
+    levels.push_back(make_order(2, 6000));
 
     EXPECT_EQ(levels.best_price(), 6000);
 
@@ -165,8 +165,8 @@ TEST(PriceLevelsTest, SellHandlesHighOutlierPrices)
 {
     PriceLevels<Side::SELL> levels;
 
-    levels.push_back(1000, make_order(1));
-    levels.push_back(6000, make_order(2));
+    levels.push_back(make_order(1, 1000));
+    levels.push_back(make_order(2, 6000));
 
     EXPECT_EQ(levels.best_price(), 1000);
 

@@ -13,15 +13,15 @@ class OrderPool {
 
         struct OrderNode {
             BookOrder order;
-            Price price;
             uint32_t prev = INVALID;
             uint32_t next = INVALID;
         };
 
-        uint32_t allocate(BookOrder order, Price price);
+        uint32_t allocate(BookOrder order);
         void release(uint32_t index);
         OrderNode& operator[](uint32_t index);
         const OrderNode& operator[](uint32_t index) const;
+        uint32_t index_of(const OrderNode& node) const;
 
     private:
         std::vector<OrderNode> nodes_;

@@ -22,15 +22,19 @@ class PriceLevels {
         Price best_price(Price price) const;
 
         // FIFO queue manipulation at a specific price
-        void push_back(Price price, BookOrder order);
+        void push_back(BookOrder order);
         BookOrder& front(Price price);
         void pop_front(Price price);
         bool empty(Price price) const;
 
-        // Order erasure
+        // Order lookup and modification
+        BookOrder* find(OrderId id);
+        Quantity reduce(BookOrder*, Quantity qty);
         bool erase(OrderId id);
 
     private:
+        bool erase_at_(uint32_t index);
+
         static constexpr size_t dense_size = 4096;
         static constexpr size_t word_size = sizeof(uint64_t) * 8;
 
