@@ -1,7 +1,7 @@
 #pragma once
 
 #include "timing.h"
-#include "trade.h"
+#include <havarti/trade.h>
 
 #include <chrono>
 #include <cstdint>

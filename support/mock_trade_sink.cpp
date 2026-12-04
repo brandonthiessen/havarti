@@ -1,5 +1,5 @@
 #include "mock_trade_sink.h"
-#include "trade.h"
+#include <havarti/trade.h>
 
 namespace havarti::support {
 

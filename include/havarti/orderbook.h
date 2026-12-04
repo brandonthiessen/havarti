@@ -17,9 +17,9 @@ class OrderBook {
 
         // Reconstruction
         void rest_order(const Order& order);
-        Quantity execute_order(OrderId, Quantity qty);
-        Quantity execute_order(OrderId, Quantity qty, Price price);
-        Quantity reduce_order(OrderId, Quantity qty);
+        Quantity execute_order(OrderId id, Quantity qty);
+        Quantity execute_order(OrderId id, Quantity qty, Price price);
+        Quantity reduce_order(OrderId id, Quantity qty);
 
         // Shared
         bool cancel_order(const OrderId id);

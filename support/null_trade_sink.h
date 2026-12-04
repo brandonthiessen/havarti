@@ -1,7 +1,7 @@
 #pragma once
 
-#include "trade.h"
-#include "trade_sink.h"
+#include <havarti/trade.h>
+#include <havarti/trade_sink.h>
 
 namespace havarti::support {
 

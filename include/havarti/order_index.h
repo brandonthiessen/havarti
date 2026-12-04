@@ -29,4 +29,5 @@ class OrderIndex {
     private:
         std::array<std::unique_ptr<PageTable>, LEVEL_SIZE> page_tables_{};
 };
+
 } // namespace havarti
