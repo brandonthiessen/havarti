@@ -2,28 +2,56 @@
 
 set -e
 
-CONFIG="${1:-debug}"
+CONFIG="release"
+NATIVE=OFF
+BUILD_TESTS=OFF
+BUILD_BENCHMARKS=OFF
+
+for ARG in "$@"; do
+    case "$ARG" in
+        debug)
+            CONFIG="debug"
+            ;;
+        release)
+            CONFIG="release"
+            ;;
+        native)
+            NATIVE=ON
+            ;;
+        tests)
+            BUILD_TESTS=ON
+            ;;
+        bench|benchmarks)
+            BUILD_BENCHMARKS=ON
+            ;;
+        all)
+            BUILD_TESTS=ON
+            BUILD_BENCHMARKS=ON
+            ;;
+        *)
+            echo "Unknown argument: $ARG"
+            echo "Usage: $0 [debug|release] [native] [tests] [bench|benchmarks] [all]"
+            exit 1
+            ;;
+    esac
+done
+
 BUILD_DIR="build/$CONFIG"
+if [ "$NATIVE" = "ON" ]; then
+    BUILD_DIR="$BUILD_DIR-native"
+fi
 
 case "$CONFIG" in
-    debug)
-        CMAKE_CONFIG="Debug"
-        ;;
-    release)
-        CMAKE_CONFIG="Release"
-        ;;
-    release-native)
-        CMAKE_CONFIG="ReleaseNative"
-        ;;
-    *)
-        echo "Usage: $0 [debug|release|release-native]"
-        exit 1
-        ;;
+    debug)   CMAKE_CONFIG="Debug" ;;
+    release) CMAKE_CONFIG="Release" ;;
 esac
 
 cmake -S . -B "$BUILD_DIR" \
     -DCMAKE_BUILD_TYPE="$CMAKE_CONFIG" \
     -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+    -DHAVARTI_NATIVE_OPTIMIZATION="$NATIVE" \
+    -DHAVARTI_BUILD_TESTS="$BUILD_TESTS" \
+    -DHAVARTI_BUILD_BENCHMARKS="$BUILD_BENCHMARKS" \
     -G Ninja
 
 ln -sf "$BUILD_DIR/compile_commands.json" compile_commands.json

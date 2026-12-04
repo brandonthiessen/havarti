@@ -4,7 +4,7 @@ add_library(havarti_bench
 
 target_link_libraries(havarti_bench
     PUBLIC
-        havarti_support
+        havarti::support
 )
 
 function(add_havarti_benchmark name)
@@ -13,7 +13,8 @@ function(add_havarti_benchmark name)
     )
 
     target_link_libraries(bench_${name}
-        havarti_bench
+        PRIVATE
+            havarti_bench
     )
 endfunction()
 
