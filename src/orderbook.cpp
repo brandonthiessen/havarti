@@ -158,6 +158,20 @@ OrderBook::reduce_order(OrderId id, Quantity qty)
 }
 
 bool
+OrderBook::replace_order(OrderId old_id, OrderId new_id, Quantity qty, Price price)
+{
+    if (buys_.erase(old_id)) {
+        buys_.push_back(BookOrder{new_id, price, qty});
+        return true;
+    }
+    if (sells_.erase(old_id)) {
+        sells_.push_back(BookOrder{new_id, price, qty});
+        return true;
+    }
+    return false;
+}
+
+bool
 OrderBook::cancel_order(const OrderId id)
 {
     return buys_.erase(id) || sells_.erase(id);

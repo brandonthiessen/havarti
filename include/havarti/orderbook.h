@@ -20,6 +20,7 @@ class OrderBook {
         Quantity execute_order(OrderId id, Quantity qty);
         Quantity execute_order(OrderId id, Quantity qty, Price price);
         Quantity reduce_order(OrderId id, Quantity qty);
+        bool replace_order(OrderId old_id, OrderId new_id, Quantity qty, Price price);
 
         // Shared
         bool cancel_order(const OrderId id);
