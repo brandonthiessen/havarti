@@ -503,4 +503,101 @@ TEST(OrderBookTest, RestedOrderCanBeMatchedByIncomingOrder)
     EXPECT_EQ(sink.trades[1].quantity, 20);
 }
 
+TEST(OrderBookTest, ReplaceBuyOrderSwapsIdAndKeepsSide)
+{
+    support::MockTradeSink sink;
+    OrderBook book(sink);
+
+    book.rest_order(make_order(1, 100, 50, Side::BUY));
+    EXPECT_TRUE(book.replace_order(1, 2, 50, 100));
+
+    EXPECT_FALSE(book.cancel_order(1));  // old id is gone
+
+    book.add_order(make_order(3, 100, 50, Side::SELL));
+
+    ASSERT_EQ(sink.trades.size(), 1);
+    EXPECT_EQ(sink.trades[0].buy_order_id, 2);  // new id is live, still a buy
+    EXPECT_EQ(sink.trades[0].sell_order_id, 3);
+}
+
+TEST(OrderBookTest, ReplaceSellOrderSwapsIdAndKeepsSide)
+{
+    support::MockTradeSink sink;
+    OrderBook book(sink);
+
+    book.rest_order(make_order(1, 100, 50, Side::SELL));
+    EXPECT_TRUE(book.replace_order(1, 2, 50, 100));
+
+    EXPECT_FALSE(book.cancel_order(1));
+
+    book.add_order(make_order(3, 100, 50, Side::BUY));
+
+    ASSERT_EQ(sink.trades.size(), 1);
+    EXPECT_EQ(sink.trades[0].buy_order_id, 3);
+    EXPECT_EQ(sink.trades[0].sell_order_id, 2);
+}
+
+TEST(OrderBookTest, ReplaceUnknownIdFailsAndLeavesBookUntouched)
+{
+    support::MockTradeSink sink;
+    OrderBook book(sink);
+
+    book.rest_order(make_order(1, 100, 50, Side::BUY));
+
+    EXPECT_FALSE(book.replace_order(999, 2, 10, 100));
+
+    EXPECT_EQ(book.execute_order(2, 10), 0);   // new id wasn't created
+    EXPECT_EQ(book.execute_order(1, 50), 50);  // existing order untouched
+}
+
+TEST(OrderBookTest, ReplaceLosesTimePriority)
+{
+    support::MockTradeSink sink;
+    OrderBook book(sink);
+
+    book.rest_order(make_order(1, 100, 50, Side::SELL));
+    book.rest_order(make_order(2, 100, 50, Side::SELL));
+    book.rest_order(make_order(3, 100, 50, Side::SELL));
+
+    EXPECT_TRUE(book.replace_order(1, 4, 50, 100));
+
+    book.add_order(make_order(5, 100, 150, Side::BUY));
+
+    ASSERT_EQ(sink.trades.size(), 3);
+    EXPECT_EQ(sink.trades[0].sell_order_id, 2);
+    EXPECT_EQ(sink.trades[1].sell_order_id, 3);
+    EXPECT_EQ(sink.trades[2].sell_order_id, 4);
+}
+
+TEST(OrderBookTest, ReplaceCanChangePriceAndQuantity)
+{
+    support::MockTradeSink sink;
+    OrderBook book(sink);
+
+    book.rest_order(make_order(1, 100, 50, Side::SELL));
+    EXPECT_TRUE(book.replace_order(1, 2, 30, 90));
+
+    // A buy at 95 only crosses the new price, and only 30 is available.
+    book.add_order(make_order(3, 95, 100, Side::BUY));
+
+    ASSERT_EQ(sink.trades.size(), 1);
+    EXPECT_EQ(sink.trades[0].sell_order_id, 2);
+    EXPECT_EQ(sink.trades[0].price, 90);
+    EXPECT_EQ(sink.trades[0].quantity, 30);
+}
+
+TEST(OrderBookTest, ReplaceRestsWithoutMatching)
+{
+    support::MockTradeSink sink;
+    OrderBook book(sink);
+
+    book.rest_order(make_order(1, 105, 50, Side::SELL));
+    book.rest_order(make_order(2, 100, 50, Side::BUY));
+
+    // New price crosses the resting sell, but replace only rests.
+    EXPECT_TRUE(book.replace_order(2, 3, 50, 110));
+
+    EXPECT_TRUE(sink.trades.empty());
+}
+
 } // namespace havarti
