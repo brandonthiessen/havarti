@@ -6,13 +6,14 @@
 
 #include <atomic>
 #include <cstddef>
+#include <optional>
 #include <thread>
 
 namespace havarti {
 
 class AsyncTradeSink final : public TradeSink {
     public:
-        explicit AsyncTradeSink();
+        explicit AsyncTradeSink(std::optional<int> cpu = {});
 
         // AsyncTradeSink represents a communication channel and cannot be copied or moved.
         AsyncTradeSink(const AsyncTradeSink&) = delete;
@@ -35,6 +36,7 @@ class AsyncTradeSink final : public TradeSink {
         static constexpr size_t QUEUE_CAPACITY = 8192;
         SpscRingBuffer<Trade, QUEUE_CAPACITY> queue_;
 
+        std::optional<int> cpu_;
         std::thread thread_;
         std::atomic<bool> running_{true};
 
