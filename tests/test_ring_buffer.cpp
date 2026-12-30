@@ -4,137 +4,152 @@
 
 namespace havarti {
 
-TEST(RingBufferTest, IsEmptyInitially)
-{
-    SpscRingBuffer<int, 4> buffer;
+constexpr size_t capacity = 4;
+constexpr size_t usable_capacity = capacity - 1;
 
-    EXPECT_TRUE(buffer.empty());
+TEST(RingBufferTest, StartsEmpty)
+{
+    SpscRingBuffer<int, capacity> buffer;
+
+    EXPECT_EQ(buffer.try_peek(), nullptr);
 }
 
-TEST(RingBufferTest, PushThenPop)
+TEST(RingBufferTest, ClaimsAndPublishesItem)
 {
-    SpscRingBuffer<int, 4> buffer;
+    SpscRingBuffer<int, capacity> buffer;
 
-    EXPECT_TRUE(buffer.try_push(42));
+    int* slot = buffer.try_claim();
+    ASSERT_NE(slot, nullptr);
 
-    int value;
-    EXPECT_TRUE(buffer.try_pop(value));
-    EXPECT_EQ(value, 42);
-}
+    *slot = 42;
+    buffer.commit();
 
-TEST(RingBufferTest, PopOnEmptyBufferReturnsFalse)
-{
-    SpscRingBuffer<int, 4> buffer;
-
-    int value;
-    EXPECT_FALSE(buffer.try_pop(value));
+    const int* item = buffer.try_peek();
+    ASSERT_NE(item, nullptr);
+    EXPECT_EQ(*item, 42);
 }
 
 TEST(RingBufferTest, MaintainsFifoOrder)
 {
-    SpscRingBuffer<int, 4> buffer;
+    SpscRingBuffer<int, capacity> buffer;
 
-    ASSERT_TRUE(buffer.try_push(1));
-    ASSERT_TRUE(buffer.try_push(2));
-    ASSERT_TRUE(buffer.try_push(3));
+    for (int i = 0; i < usable_capacity; ++i) {
+        int* slot = buffer.try_claim();
+        ASSERT_NE(slot, nullptr);
 
-    int value;
+        *slot = i;
+        buffer.commit();
+    }
 
-    ASSERT_TRUE(buffer.try_pop(value));
-    EXPECT_EQ(value, 1);
+    for (int i = 0; i < usable_capacity; ++i) {
+        const int* item = buffer.try_peek();
+        ASSERT_NE(item, nullptr);
+        EXPECT_EQ(*item, i);
 
-    ASSERT_TRUE(buffer.try_pop(value));
-    EXPECT_EQ(value, 2);
+        buffer.pop();
+    }
 
-    ASSERT_TRUE(buffer.try_pop(value));
-    EXPECT_EQ(value, 3);
-
-    EXPECT_TRUE(buffer.empty());
+    EXPECT_EQ(buffer.try_peek(), nullptr);
 }
 
-TEST(RingBufferTest, PeekReturnsFrontWithoutRemoving)
+TEST(RingBufferTest, ReportsFullWhenCapacityReached)
 {
-    SpscRingBuffer<int, 4> buffer;
+    SpscRingBuffer<int, capacity> buffer;
 
-    ASSERT_TRUE(buffer.try_push(42));
+    for (int i = 0; i < usable_capacity; ++i) {
+        int* slot = buffer.try_claim();
+        ASSERT_NE(slot, nullptr);
 
-    int value;
-    ASSERT_TRUE(buffer.try_peek(value));
-    EXPECT_EQ(value, 42);
+        *slot = i;
+        buffer.commit();
+    }
 
-    ASSERT_TRUE(buffer.try_peek(value));
-    EXPECT_EQ(value, 42);
-
-    ASSERT_TRUE(buffer.try_pop(value));
-    EXPECT_EQ(value, 42);
+    EXPECT_EQ(buffer.try_claim(), nullptr);
 }
 
-TEST(RingBufferTest, CapacityIsOneLessThanBufferSize)
+TEST(RingBufferTest, PopMakesCapacityAvailable)
 {
-    SpscRingBuffer<int, 4> buffer;
+    SpscRingBuffer<int, capacity> buffer;
 
-    EXPECT_TRUE(buffer.try_push(1));
-    EXPECT_TRUE(buffer.try_push(2));
-    EXPECT_TRUE(buffer.try_push(3));
-    EXPECT_FALSE(buffer.try_push(4));
+    for (int i = 0; i < usable_capacity; ++i) {
+        int* slot = buffer.try_claim();
+        ASSERT_NE(slot, nullptr);
+
+        *slot = i;
+        buffer.commit();
+    }
+
+    ASSERT_EQ(buffer.try_claim(), nullptr);
+
+    buffer.pop();
+
+    int* slot = buffer.try_claim();
+    ASSERT_NE(slot, nullptr);
+
+    *slot = 42;
+    buffer.commit();
+
+    // Remaining elements must retain FIFO order.
+    for (int i = 1; i < usable_capacity; ++i) {
+        const int* item = buffer.try_peek();
+        ASSERT_NE(item, nullptr);
+        EXPECT_EQ(*item, i);
+        buffer.pop();
+    }
+
+    const int* item = buffer.try_peek();
+    ASSERT_NE(item, nullptr);
+    EXPECT_EQ(*item, 42);
 }
 
-TEST(RingBufferTest, PushSucceedsAfterPopFromFullBuffer)
+TEST(RingBufferTest, PeekDoesNotConsumeItem)
 {
-    SpscRingBuffer<int, 4> buffer;
+    SpscRingBuffer<int, capacity> buffer;
 
-    ASSERT_TRUE(buffer.try_push(1));
-    ASSERT_TRUE(buffer.try_push(2));
-    ASSERT_TRUE(buffer.try_push(3));
-    ASSERT_FALSE(buffer.try_push(4));
+    int* slot = buffer.try_claim();
+    ASSERT_NE(slot, nullptr);
 
-    int value;
-    ASSERT_TRUE(buffer.try_pop(value));
-    EXPECT_EQ(value, 1);
+    *slot = 42;
+    buffer.commit();
 
-    ASSERT_TRUE(buffer.try_push(4));
+    for (int i = 0; i < 3; ++i) {
+        const int* item = buffer.try_peek();
+        ASSERT_NE(item, nullptr);
+        EXPECT_EQ(*item, 42);
+    }
 
-    ASSERT_TRUE(buffer.try_pop(value));
-    EXPECT_EQ(value, 2);
+    buffer.pop();
 
-    ASSERT_TRUE(buffer.try_pop(value));
-    EXPECT_EQ(value, 3);
-
-    ASSERT_TRUE(buffer.try_pop(value));
-    EXPECT_EQ(value, 4);
-
-    EXPECT_TRUE(buffer.empty());
+    EXPECT_EQ(buffer.try_peek(), nullptr);
 }
 
 TEST(RingBufferTest, HandlesWraparound)
 {
-    SpscRingBuffer<int, 4> buffer;
+    SpscRingBuffer<int, capacity> buffer;
 
     for (int i = 0; i < 100; ++i) {
-        ASSERT_TRUE(buffer.try_push(i));
+        int* slot = buffer.try_claim();
+        ASSERT_NE(slot, nullptr);
 
-        int value;
-        ASSERT_TRUE(buffer.try_pop(value));
-        EXPECT_EQ(value, i);
+        *slot = i;
+        buffer.commit();
+
+        const int* item = buffer.try_peek();
+        ASSERT_NE(item, nullptr);
+        EXPECT_EQ(*item, i);
+
+        buffer.pop();
     }
 
-    EXPECT_TRUE(buffer.empty());
-}
-
-TEST(RingBufferTest, PeekOnEmptyBufferReturnsFalse)
-{
-    SpscRingBuffer<int, 4> buffer;
-
-    int value;
-    EXPECT_FALSE(buffer.try_peek(value));
+    EXPECT_EQ(buffer.try_peek(), nullptr);
 }
 
 TEST(RingBufferTest, CapacityOneCannotStoreElements)
 {
     SpscRingBuffer<int, 1> buffer;
 
-    EXPECT_TRUE(buffer.empty());
-    EXPECT_FALSE(buffer.try_push(42));
+    EXPECT_EQ(buffer.try_peek(), nullptr);
+    EXPECT_EQ(buffer.try_claim(), nullptr);
 }
 
-} // namespace havarti
+}  // namespace havarti
