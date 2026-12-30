@@ -18,7 +18,10 @@ AsyncTradeSink::~AsyncTradeSink()
 bool
 AsyncTradeSink::submit(const Trade& trade)
 {
-    if (!queue_.try_push(trade)) {
+    if (auto* slot = queue_.try_claim()) {
+        *slot = trade;
+        queue_.commit();
+    } else {
         trades_dropped_++;
         return false;
     }
@@ -41,10 +44,12 @@ AsyncTradeSink::run()
 {
     pin_if_set(cpu_, "trade sink");
 
-    Trade trade;
     while (running_.load(std::memory_order_relaxed)) {
-        while (queue_.try_pop(trade)) {
-            // TODO: properly handle trades
+        while (auto* trade = queue_.try_peek()) {
+            // Do not allow the compiler to optimize out consuming the trades
+            const auto quantity = trade->quantity;
+            asm volatile("" : : "r"(quantity));
+            queue_.pop();
             trades_processed_++;
         }
 
@@ -52,7 +57,10 @@ AsyncTradeSink::run()
     }
 
     // Drain anything submitted before shutdown
-    while (queue_.try_pop(trade)) {
+    while (auto* trade = queue_.try_peek()) {
+        const auto quantity = trade->quantity;
+        asm volatile("" : : "r"(quantity));
+        queue_.pop();
         trades_processed_++;
     }
 }
